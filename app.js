@@ -30,6 +30,7 @@ const foldText = (text) => String(text).toLowerCase().normalize('NFD').replace(/
  * ===================================================== */
 const Store = {
   board: { columns: [] },
+  saveFailed: false, // true while the browser refuses to store the board
 
   createDefaultBoard() {
     const columns = ['Cần làm', 'Đang làm', 'Chờ duyệt', 'Hoàn thành'].map((title) => ({ id: generateId(), title, tasks: [] }));
@@ -65,17 +66,32 @@ const Store = {
       if (parsed && Array.isArray(parsed.columns)) { this.board = this.sanitize(parsed); return; }
     } catch (error) {
       console.warn('Không đọc được dữ liệu đã lưu.', error);
-      try { if (rawText) localStorage.setItem(STORAGE_KEY + '.backup', rawText); } catch (e) { /* ignore */ }
     }
+    // Unreadable or wrongly shaped data: keep a copy before the default board replaces it
+    try { if (rawText) localStorage.setItem(STORAGE_KEY + '.backup', rawText); } catch (e) { /* ignore */ }
     this.board = this.createDefaultBoard();
     this.save();
+  },
+
+  // Take over a board written by another tab; returns false when the text is not a valid board
+  loadFromText(rawText) {
+    try {
+      const parsed = JSON.parse(rawText);
+      if (!parsed || !Array.isArray(parsed.columns)) return false;
+      this.board = this.sanitize(parsed);
+      return true;
+    } catch (error) {
+      return false;
+    }
   },
 
   save() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.board));
+      if (this.saveFailed) { this.saveFailed = false; BoardView.updateStatus(); }
     } catch (error) {
-      BoardView.setStatus('Cảnh báo: trình duyệt không cho lưu, thay đổi sẽ mất khi tải lại trang.');
+      this.saveFailed = true;
+      BoardView.updateStatus();
     }
   },
 
@@ -100,14 +116,17 @@ const Store = {
   // Create (no taskFields.id) or update; moves the task when the column changed
   saveTask(taskFields, columnId) {
     const found = taskFields.id ? this.findTask(taskFields.id) : null;
+    // The chosen column may have been deleted in another tab while the dialog was open
+    const targetColumn = this.findColumn(columnId) || (found && found.column) || this.board.columns[0];
+    if (!targetColumn) return;
     if (found) {
       Object.assign(found.task, taskFields);
-      if (found.column.id !== columnId) {
+      if (found.column !== targetColumn) {
         found.column.tasks.splice(found.index, 1);
-        this.findColumn(columnId).tasks.push(found.task);
+        targetColumn.tasks.push(found.task);
       }
     } else {
-      this.findColumn(columnId).tasks.push({ ...taskFields, id: generateId() });
+      targetColumn.tasks.push({ ...taskFields, id: generateId() });
     }
     this.save();
   },
@@ -217,10 +236,18 @@ const BoardView = {
     this.boardElement.innerHTML = columns.length
       ? columns.map((column) => this.columnHtml(column)).join('')
       : '<p class="empty">Chưa có cột nào. Hãy thêm cột ở phía trên.</p>';
+    this.updateStatus();
+  },
 
+  // Task count, plus the save warning so a re-render cannot hide it
+  updateStatus() {
+    const columns = Store.board.columns;
     const totalTasks = columns.reduce((sum, column) => sum + column.tasks.length, 0);
     const shownTasks = columns.reduce((sum, column) => sum + column.tasks.filter((task) => Filters.matches(task)).length, 0);
-    this.setStatus(Filters.isActive() ? `Hiển thị ${shownTasks} / ${totalTasks} công việc` : `${totalTasks} công việc`);
+    const countText = Filters.isActive() ? `Hiển thị ${shownTasks} / ${totalTasks} công việc` : `${totalTasks} công việc`;
+    this.setStatus(Store.saveFailed
+      ? `${countText} · Cảnh báo: trình duyệt không cho lưu, thay đổi sẽ mất khi tải lại trang.`
+      : countText);
   },
 };
 
@@ -402,6 +429,13 @@ const App = {
     this.bindBoard();
     this.bindToolbar();
     DragDrop.init();
+    // Another tab saved the board: show its version so this tab does not overwrite it with stale data
+    window.addEventListener('storage', (event) => {
+      if (event.key !== STORAGE_KEY || !event.newValue) return;
+      if (!Store.loadFromText(event.newValue)) return;
+      DragDrop.finish();
+      BoardView.render();
+    });
     BoardView.render();
   },
 };
