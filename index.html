@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bảng Kanban</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Bảng Kanban</h1>
+    <form id="column-form" class="inline-form" autocomplete="off">
+      <label for="column-name" class="sr-only">Tên cột mới</label>
+      <input id="column-name" type="text" placeholder="Tên cột mới" maxlength="40" required>
+      <button type="submit" class="btn btn-primary">Thêm cột</button>
+    </form>
+  </header>
+
+  <section class="toolbar" aria-label="Tìm kiếm và bộ lọc">
+    <div class="field"><label for="search-input">Tìm kiếm</label>
+      <input id="search-input" type="search" placeholder="Tiêu đề hoặc nhãn"></div>
+    <div class="field"><label for="priority-filter">Ưu tiên</label>
+      <select id="priority-filter">
+        <option value="all">Tất cả</option><option>Cao</option><option>Trung bình</option><option>Thấp</option>
+      </select></div>
+    <div class="field"><label for="due-filter">Hạn hoàn thành</label>
+      <select id="due-filter">
+        <option value="all">Mọi hạn</option><option value="overdue">Quá hạn</option><option value="today">Hôm nay</option>
+        <option value="week">7 ngày tới</option><option value="none">Chưa đặt hạn</option>
+      </select></div>
+    <button id="reset-filters" type="button" class="btn">Xóa bộ lọc</button>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+  </section>
+
+  <main id="board" class="board" aria-label="Bảng công việc"></main>
+
+  <dialog id="task-dialog" aria-labelledby="dialog-title">
+    <form id="task-form" autocomplete="off">
+      <h2 id="dialog-title">Công việc mới</h2>
+      <input type="hidden" id="task-id">
+      <div class="field"><label for="task-title">Tiêu đề *</label>
+        <input id="task-title" type="text" maxlength="80" required></div>
+      <div class="field"><label for="task-description">Mô tả</label>
+        <textarea id="task-description" rows="3" maxlength="500"></textarea></div>
+      <div class="row">
+        <div class="field"><label for="task-due">Ngày đến hạn</label><input id="task-due" type="date"></div>
+        <div class="field"><label for="task-priority">Mức ưu tiên</label>
+          <select id="task-priority"><option>Thấp</option><option selected>Trung bình</option><option>Cao</option></select></div>
+      </div>
+      <div class="row">
+        <div class="field"><label for="task-tag">Nhãn</label><input id="task-tag" type="text" maxlength="20" placeholder="vd: học tập"></div>
+        <div class="field"><label for="task-column">Cột</label><select id="task-column"></select></div>
+      </div>
+      <div class="actions">
+        <button type="button" id="task-cancel" class="btn">Hủy</button>
+        <button type="submit" class="btn btn-primary">Lưu</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
