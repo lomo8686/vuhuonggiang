@@ -44,10 +44,6 @@ const Store = {
 
   createDefaultBoard() {
     const columns = ['Cần làm', 'Đang làm', 'Chờ duyệt', 'Hoàn thành'].map((title) => ({ id: generateId(), title, tasks: [] }));
-    columns[0].tasks.push(
-      { id: generateId(), title: 'Thử kéo thẻ này sang cột khác', description: 'Thả vào cột bất kỳ.', dueDate: '', priority: 'Trung bình', tags: ['mẫu'] },
-      { id: generateId(), title: 'Thêm công việc của bạn', description: 'Dùng nút “Thêm công việc” ở cuối mỗi cột.', dueDate: isoDate(3), priority: 'Cao', tags: ['mẫu'] }
-    );
     return { columns };
   },
 
