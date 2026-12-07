@@ -103,3 +103,80 @@ node --check app.js
 Logic thuần (`parseTags`, `normalizeTags`, `Store`, `Filters`,
 `moveTaskToAdjacentColumn`, round-trip `localStorage`) đã được kiểm thử
 bằng Node với DOM/localStorage giả lập.
+
+## Luồng hoạt động (cho team mới đọc)
+
+Vòng lặp duy nhất của app là: State -> Render -> Sự kiện -> Đổi State -> Lưu -> Render lại.
+
+1. **Mở trang:** `index.html` tải `style.css` rồi chạy `app.js`.
+   `App.init()` gọi `Store.load()` để đọc `localStorage` (key
+   `kanban.simple.v1`), `JSON.parse` rồi `sanitize()`. Nếu chưa có dữ
+   liệu hoặc dữ liệu hỏng thì tạo bảng mặc định 4 cột (Cần làm, Đang làm,
+   Chờ duyệt, Hoàn thành) và lưu bản hỏng sang key `.backup`. Sau đó
+   `BoardView.render()` vẽ toàn bộ cột và thẻ lên `#board`.
+2. **Thao tác:** mọi thao tác đều đi qua `Store` rồi mới vẽ lại.
+   Thêm cột qua form ở topbar, đổi tên cột bằng cách sửa trực tiếp tiêu
+   đề, xóa hoặc dọn cột. Thêm/sửa công việc qua dialog, xóa từng công
+   việc. Kéo thả: `dragstart` ghi lại id thẻ, `dragover` highlight cột
+   đích và hiện vạch chỉ vị trí thả, `drop` gọi `Store.moveTask()` để
+   chuyển thẻ sang cột khác và đúng vị trí, rồi lưu và vẽ lại. Nút
+   `←` / `→` trên mỗi thẻ làm việc tương tự cho bàn phím và mobile.
+   Tìm kiếm và lọc: gõ ở ô tìm kiếm hoặc đổi bộ lọc ưu tiên/hạn là
+   `Filters` cập nhật rồi render lại ngay, dòng trạng thái hiện số công
+   việc đang hiển thị trên tổng số.
+3. **Lưu:** mỗi lần `Store` thay đổi đều gọi `save()` để
+   `JSON.stringify` toàn bộ board và ghi vào `localStorage`. Tải lại
+   trang vẫn giữ nguyên dữ liệu. Mở 2 tab cùng lúc, tab này lưu thì tab
+   kia nhận sự kiện `storage` và tự render lại bản mới, không ghi đè
+   bằng dữ liệu cũ.
+
+## Câu hỏi vấn đáp — Hiểu bản chất (team tự kiểm tra trước khi thầy hỏi)
+
+Thầy thường không hỏi thẳng "có dùng AI không", mà hỏi những câu chỉ
+người thật sự đọc code mới trả lời được. Nắm chắc 5 hàm là qua được hầu
+hết: `Store.load/save/sanitize`, `Store.moveTask`, `Filters.matches`,
+`BoardView.render`, và các handler trong `DragDrop`.
+
+**Luồng và kiến trúc**
+- Giải thích luồng `Store -> save -> render` trong dự án này là gì?
+- Tại sao chia `app.js` thành `Store`, `Filters`, `BoardView`,
+  `TaskDialog`, `DragDrop`, `App` mà không viết tất cả trong một hàm?
+- `index.html`, `style.css`, `app.js` liên quan với nhau thế nào?
+
+**State và localStorage**
+- Dữ liệu lưu ở đâu, key là gì, dạng gì? Vẽ cấu trúc
+  `{ columns: [{ id, title, tasks: [...] }] }` ra được không?
+- Nếu `JSON.parse` lỗi hoặc dữ liệu bị hỏng thì app làm gì?
+  `sanitize()` và file backup `.backup` để làm gì?
+- Tại sao mỗi lần đổi state phải `save()` rồi mới `render()`?
+- Mở 2 tab cùng lúc, sửa ở tab này thì tab kia cập nhật thế nào?
+
+**Kéo thả**
+- Kể các sự kiện `dragstart`, `dragover`, `drop`, `dragend` mỗi cái làm gì?
+- Nếu bỏ `event.preventDefault()` ở `dragover` thì có thả được không? Vì sao?
+- Làm sao app biết thả vào vị trí nào trong cột? `drop-indicator` và
+  `findCardAfterPointer` tính thế nào?
+- Tại sao chọn HTML5 thuần mà không dùng SortableJS?
+
+**Tìm kiếm và lọc**
+- `Filters.matches()` kiểm tra những gì? Tìm kiếm có tìm trong mô tả
+  không, vì sao chỉ tìm tiêu đề và nhãn?
+- `foldText()` bỏ dấu để làm gì? Gõ "hoc tap" có tìm được "học tập" không?
+- Lọc "quá hạn" và "7 ngày tới" so sánh ngày thế nào? Vì sao so sánh
+  chuỗi `YYYY-MM-DD` vẫn đúng?
+
+**Trường hợp biên và bảo mật**
+- Nếu bỏ `escapeHtml` thì người dùng nhập `<script>` vào tiêu đề sẽ ra sao?
+- `generateId()` để làm gì? Nếu 2 task trùng id thì `findTask` và kéo
+  thả sẽ lỗi thế nào?
+- Xóa cột đang có task thì sao? Có xác nhận không?
+- Nếu trình duyệt chặn lưu hoặc `localStorage` đầy thì sao? `saveFailed`
+  hiện cảnh báo ở đâu?
+
+**Sửa tại chỗ (câu bẫy nhất)**
+- Thêm nút "đánh dấu hoàn thành nhanh" thì sửa ở `BoardView`, `Store`
+  hay `App`?
+- Đổi `tags` từ mảng sang chuỗi thì phải sửa mấy chỗ: `sanitize`,
+  `parseTags`, `Filters`, `cardHtml`?
+- Muốn đổi từ `localStorage` sang lưu lên server thì chỉ cần sửa
+  `Store.load/save` hay phải sửa cả `BoardView`? Vì sao?
