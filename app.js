@@ -24,9 +24,19 @@ const isoDate = (offsetDays = 0) => {
 // Lower-case and strip accents so "quan trong" matches "Quan trọng"
 const foldText = (text) => String(text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
 
+// Accept both the new spec shape tags: [...] and the old shape tag: "x"
+const normalizeTags = (task) => {
+  const raw = Array.isArray(task.tags) ? task.tags : (task.tag ? [task.tag] : []);
+  return [...new Set(raw.map((tag) => String(tag).trim()).filter(Boolean))].slice(0, 5);
+};
+
+// "học tập, frontend" -> ["học tập", "frontend"]
+const parseTags = (text) => [...new Set(String(text).split(',').map((tag) => tag.trim()).filter(Boolean))].slice(0, 5);
+
 /* =====================================================
  * 2. STORE – board data + localStorage
- * Shape: { columns: [{ id, title, tasks: [{ id, title, description, dueDate, priority, tag }] }] }
+ * Shape (theo spec): { columns: [{ id, title, tasks: [{ id, title, description, dueDate, priority, tags }] }] }
+ * priority: 'Thấp' | 'Trung bình' | 'Cao'; tags: string[] (vd: ["Frontend"])
  * ===================================================== */
 const Store = {
   board: { columns: [] },
@@ -35,8 +45,8 @@ const Store = {
   createDefaultBoard() {
     const columns = ['Cần làm', 'Đang làm', 'Chờ duyệt', 'Hoàn thành'].map((title) => ({ id: generateId(), title, tasks: [] }));
     columns[0].tasks.push(
-      { id: generateId(), title: 'Thử kéo thẻ này sang cột khác', description: 'Thả vào cột bất kỳ.', dueDate: '', priority: 'Trung bình', tag: 'mẫu' },
-      { id: generateId(), title: 'Thêm công việc của bạn', description: 'Dùng nút “Thêm công việc” ở cuối mỗi cột.', dueDate: isoDate(3), priority: 'Cao', tag: 'mẫu' }
+      { id: generateId(), title: 'Thử kéo thẻ này sang cột khác', description: 'Thả vào cột bất kỳ.', dueDate: '', priority: 'Trung bình', tags: ['mẫu'] },
+      { id: generateId(), title: 'Thêm công việc của bạn', description: 'Dùng nút “Thêm công việc” ở cuối mỗi cột.', dueDate: isoDate(3), priority: 'Cao', tags: ['mẫu'] }
     );
     return { columns };
   },
@@ -52,7 +62,7 @@ const Store = {
         description: String(task.description || ''),
         dueDate: /^\d{4}-\d{2}-\d{2}$/.test(task.dueDate) ? task.dueDate : '',
         priority: PRIORITIES.includes(task.priority) ? task.priority : 'Trung bình',
-        tag: String(task.tag || ''),
+        tags: normalizeTags(task),
       })),
     }));
     return { columns };
@@ -148,6 +158,16 @@ const Store = {
     targetColumn.tasks.splice(newIndex, 0, found.task);
     this.save();
   },
+
+  // Keyboard / mobile alternative to drag-and-drop: move to the previous / next column
+  moveTaskToAdjacentColumn(taskId, direction) {
+    const found = this.findTask(taskId);
+    if (!found) return;
+    const currentIndex = this.board.columns.indexOf(found.column);
+    const targetColumn = this.board.columns[currentIndex + direction];
+    if (!targetColumn) return;
+    this.moveTask(taskId, targetColumn.id, null);
+  },
 };
 
 /* =====================================================
@@ -164,7 +184,7 @@ const Filters = {
 
   matches(task) {
     const query = foldText(this.searchText.trim());
-    if (query && !foldText(task.title).includes(query) && !foldText(task.tag).includes(query)) return false;
+    if (query && !foldText(task.title).includes(query) && !task.tags.some((tag) => foldText(tag).includes(query))) return false;
     if (this.priority !== 'all' && task.priority !== this.priority) return false;
 
     const today = isoDate(0);
@@ -205,8 +225,10 @@ const BoardView = {
       ${task.description ? `<p>${escapeHtml(task.description)}</p>` : ''}
       <div class="meta">
         <span class="priority-text">Ưu tiên ${escapeHtml(task.priority)}</span>
-        ${task.tag ? `<span class="chip">#${escapeHtml(task.tag)}</span>` : ''}${dueText}
+        ${task.tags.map((tag) => `<span class="chip">#${escapeHtml(tag)}</span>`).join('')}${dueText}
         <span class="card-actions">
+          <button class="icon-btn" type="button" data-action="move-task-left" aria-label="Chuyển công việc ${escapeHtml(task.title)} sang cột trước">←</button>
+          <button class="icon-btn" type="button" data-action="move-task-right" aria-label="Chuyển công việc ${escapeHtml(task.title)} sang cột sau">→</button>
           <button class="icon-btn" type="button" data-action="edit-task" aria-label="Sửa công việc ${escapeHtml(task.title)}">Sửa</button>
           <button class="icon-btn danger" type="button" data-action="delete-task" aria-label="Xóa công việc ${escapeHtml(task.title)}">Xóa</button>
         </span>
@@ -267,7 +289,7 @@ const TaskDialog = {
     queryElement('#task-description').value = task ? task.description : '';
     queryElement('#task-due').value = task ? task.dueDate : '';
     queryElement('#task-priority').value = task ? task.priority : 'Trung bình';
-    queryElement('#task-tag').value = task ? task.tag : '';
+    queryElement('#task-tags').value = task ? task.tags.join(', ') : '';
     queryElement('#task-column').value = columnId;
     this.dialog.showModal();
     queryElement('#task-title').focus();
@@ -282,7 +304,7 @@ const TaskDialog = {
       description: queryElement('#task-description').value.trim(),
       dueDate: queryElement('#task-due').value,
       priority: queryElement('#task-priority').value,
-      tag: queryElement('#task-tag').value.trim(),
+      tags: parseTags(queryElement('#task-tags').value),
     }, queryElement('#task-column').value);
     this.dialog.close();
     BoardView.render();
@@ -373,6 +395,8 @@ const App = {
 
     switch (button.dataset.action) {
       case 'add-task': TaskDialog.open(null, columnId); break;
+      case 'move-task-left': Store.moveTaskToAdjacentColumn(taskId, -1); BoardView.render(); break;
+      case 'move-task-right': Store.moveTaskToAdjacentColumn(taskId, 1); BoardView.render(); break;
       case 'edit-task': {
         const found = Store.findTask(taskId);
         TaskDialog.open(found.task, found.column.id);
